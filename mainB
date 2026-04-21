@@ -1,0 +1,67 @@
+#include <Arduino.h>
+
+// Definimos el pin del LED (el pin 2 es el LED integrado en la mayoría de ESP32)
+const int ledPin = 2; 
+
+// Declaramos los manejadores (handles) para nuestros semáforos binarios
+SemaphoreHandle_t semEncender;
+SemaphoreHandle_t semApagar;
+
+// Tarea 1: Encargada de encender el LED
+void tareaEncender(void * parameter) {
+  for(;;) {
+    // Espera indefinidamente (portMAX_DELAY) hasta que el semáforo 'semEncender' esté disponible
+    if (xSemaphoreTake(semEncender, portMAX_DELAY) == pdTRUE) {
+      digitalWrite(ledPin, HIGH);
+      Serial.println("LED Encendido");
+      
+      // Mantenemos el LED encendido por 1 segundo
+      vTaskDelay(1000 / portTICK_PERIOD_MS); 
+      
+      // Liberamos el semáforo 'semApagar' para darle permiso a la otra tarea
+      xSemaphoreGive(semApagar);
+    }
+  }
+}
+
+// Tarea 2: Encargada de apagar el LED
+void tareaApagar(void * parameter) {
+  for(;;) {
+    // Espera indefinidamente hasta que el semáforo 'semApagar' esté disponible
+    if (xSemaphoreTake(semApagar, portMAX_DELAY) == pdTRUE) {
+      digitalWrite(ledPin, LOW);
+      Serial.println("LED Apagado");
+      
+      // Mantenemos el LED apagado por 1 segundo
+      vTaskDelay(1000 / portTICK_PERIOD_MS); 
+      
+      // Liberamos el semáforo 'semEncender' para reiniciar el ciclo
+      xSemaphoreGive(semEncender);
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(ledPin, OUTPUT);
+
+  // Creamos los semáforos binarios en memoria
+  semEncender = xSemaphoreCreateBinary();
+  semApagar = xSemaphoreCreateBinary();
+
+  // Verificamos que los semáforos se crearon correctamente
+  if (semEncender != NULL && semApagar != NULL) {
+    
+    // "Damos" el primer semáforo para arrancar el ciclo infinito
+    xSemaphoreGive(semEncender); 
+    
+    // Creamos las tareas en el planificador de FreeRTOS
+    xTaskCreate(tareaEncender, "Tarea Encender", 2048, NULL, 1, NULL);
+    xTaskCreate(tareaApagar, "Tarea Apagar", 2048, NULL, 1, NULL);
+  }
+}
+
+void loop() {
+  // En FreeRTOS, el loop puede quedar vacío o usarse para tareas de muy baja prioridad.
+  // Nuestras tareas creadas ya se están ejecutando en segundo plano.
+}
